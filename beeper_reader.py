@@ -102,7 +102,9 @@ def unread_line_events(token, since, hidden_chats=()):
                     sender = sender.strip()[:80] if isinstance(sender, str) else ''
                     text = message.get('text')
                     preview = ' '.join(text.split())[:101] if isinstance(text, str) and message.get('type') in (None,'TEXT') else ''
-                    yield digest, stamp, sender, preview
+                    title = chat.get('title')
+                    group = title.strip()[:80] if chat['type']=='group' and isinstance(title, str) else ''
+                    yield digest, stamp, sender, preview, chat['type'], group
                     break
         cursor = page.get('oldestCursor') if page.get('hasMore') else None
         if not cursor or cursor in seen:

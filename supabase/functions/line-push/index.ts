@@ -114,6 +114,8 @@ Deno.serve(async req=>{
       path:isLine?'/#direct-line':'/pipeline.html#today-agenda',
       sender:isLine?data.sender:undefined,
       preview:isLine?data.preview:undefined,
+      chatType:isLine?data.chat_type:undefined,
+      group:isLine&&data.chat_type==='group'?data.group:undefined,
     },onlyThisDevice?data.endpoint:undefined));
   }catch{return reply({error:'通知の処理ができませんでした。時間をおいて再試行してください。'},500);}
 });

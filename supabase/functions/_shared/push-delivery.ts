@@ -1,3 +1,4 @@
+import {compile} from 'npm:html-to-text@9.0.5';
 import webpush from 'npm:web-push@3.6.7';
 import type {SupabaseClient} from 'npm:@supabase/supabase-js@2.49.4';
 
@@ -12,8 +13,24 @@ export function validEndpoint(value:unknown): value is string {
 }
 function check(error: {code?:string}|null){if(error)throw Error('database');}
 
+const htmlToText=compile({
+  wordwrap:false,
+  selectors:[
+    {selector:'a',options:{ignoreHref:true}},
+    {selector:'img',format:'skip'},
+    {selector:'script',format:'skip'},
+    {selector:'style',format:'skip'},
+  ],
+});
+function notificationText(value:unknown):string{
+  if(typeof value!=='string'||!value.trim())return '';
+  const text=htmlToText(value);
+  const literalMarkup=/<(?:\/?(?:br|p|div|span|a|img|script|style|strong|em|b|i|ul|ol|li)\b[^>]*|!--[^>]*--)>/i;
+  return (literalMarkup.test(text)?htmlToText(text):text).replace(/[\s\u0000-\u001f\u007f]+/g,' ').trim();
+}
+
 export async function deliverPush(service:SupabaseClient,userId:string,eventId:string,
-  notification:{body:string;path:string;sender?:unknown;preview?:unknown},endpoint?:string){
+  notification:{body:string;path:string;sender?:unknown;preview?:unknown;chatType?:unknown;group?:unknown},endpoint?:string){
   const devices=service.from('line_push_devices');
   const batchSize=50;
   async function findDevices(after?:string){
@@ -32,14 +49,12 @@ export async function deliverPush(service:SupabaseClient,userId:string,eventId:s
   const claim=await delivery.insert({user_id:userId,event_id:eventId});
   if(claim.error?.code==='23505')return {sent:0,duplicate:true};
   check(claim.error);
-  const sender=typeof notification.sender==='string'
-    ? Array.from(notification.sender.replace(/[\s\u0000-\u001f\u007f]+/g,' ').trim()).slice(0,80).join('')
-    : '';
-  const previewCharacters=typeof notification.preview==='string'
-    ? Array.from(notification.preview.replace(/[\s\u0000-\u001f\u007f]+/g,' ').trim())
-    : [];
+  const sender=Array.from(notificationText(notification.sender)).slice(0,80).join('');
+  const previewCharacters=Array.from(notificationText(notification.preview));
   const preview=previewCharacters.slice(0,100).join('')+(previewCharacters.length>100?'…':'');
-  const payload=JSON.stringify({title:'つながる営業',body:notification.body,path:notification.path,...(sender?{sender}:{}),...(preview?{preview}:{})});
+  const group=Array.from(notificationText(notification.group)).slice(0,80).join('');
+  const chatType=notification.chatType==='group'||notification.chatType==='single'?notification.chatType:undefined;
+  const payload=JSON.stringify({title:'つながる営業',body:notification.body,path:notification.path,...(sender?{sender}:{}),...(preview?{preview}:{}),chatType,...(group?{group}:{})});
   async function send(row:typeof targets[number]){
     if(!validEndpoint(row.endpoint)||row.subscription?.endpoint!==row.endpoint)return false;
     try{
