@@ -8,7 +8,7 @@ function notificationPath(path){
 
 const lineNotifications = {
   '/#official-line': {
-    title:'🏢 公式｜新着の問い合わせ',
+    title:'🏢',
     body:'公式LINEの受信箱を確認してください。',
     tag:'official-line-new-message',
   },
