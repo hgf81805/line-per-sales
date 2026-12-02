@@ -311,6 +311,20 @@ function updateMuteButtons(){
     button.disabled=busy||syncing||!size;
   }
 }
+async function toggleChatPin(record,isGroup){
+  if(busy||syncing||!record)return;
+  const id=isGroup?groupPrefix+record.id:record.id;
+  const ids=pins(isGroup), exists=ids.includes(id);
+  if(id.length>256||(!isGroup&&!exists&&ids.length>=12)){
+    $(isGroup?'groupStatus':'chatFilterStatus').textContent=isGroup
+      ?'このトークをピン留めできません。':'このトークをピン留めできません。上限は12件です。';
+    return;
+  }
+  if(await updatePreferences('pin',[{id,title:record.title}],!exists)){
+    if(isGroup)renderGroups();
+    else{render();controls();}
+  }
+}
 function withQuickActions(button,record,isGroup){
   const row=make('div','');
   row.className='mobile-chat-row';
@@ -320,6 +334,14 @@ function withQuickActions(button,record,isGroup){
   toggle.setAttribute('aria-label',record.title+'を整理');
   const menu=make('div','');
   menu.className='mobile-chat-menu';
+  const pinned=pins(isGroup).includes(isGroup?groupPrefix+record.id:record.id);
+  const pin=make('button',pinned?'ピン留めを解除':'ピン留め');
+  pin.type='button';
+  pin.onclick=()=>{
+    actions.open=false;
+    return toggleChatPin(record,isGroup);
+  };
+  menu.append(pin);
   for(const [kind,label] of [['lead','優先リードに移す'],['later','あとで見る'],['hide','一覧から隠す']]){
     const action=make('button',label);
     action.type='button';
@@ -578,12 +600,7 @@ $('leadRestoreSelected').onclick=async()=>{
   const records=leadChats().filter(record=>leadSelection.has(record.id));
   if(records.length&&await updatePreferences('lead',records,false))applyRestoredChats(records);
 };
-$('pinChat').onclick=async()=>{
-  if(busy||syncing||!selected)return;
-  const ids=pins(),exists=ids.includes(selected.id);
-  if(selected.id.length>256||(!exists&&ids.length>=12)){$('chatFilterStatus').textContent='このトークをピン留めできません。上限は12件です。';return;}
-  if(await updatePreferences('pin',[selected],!exists)){render();controls();}
-};
+$('pinChat').onclick=()=>toggleChatPin(selected,false);
 window.salesDesk={
   hasChats:()=>chats.length>0,
   chatIds:()=>chats.filter(chat=>!chat.needsRefresh).map(chat=>chat.id),
@@ -837,11 +854,8 @@ $('groupFollowForm').onsubmit=event=>{
   const day=$('groupFollowDate').value;
   if(activeGroup&&day>=jstToday())moveGroups('later',true,new Set([activeGroup]),day);
 };
-$('pinGroup').onclick=async()=>{
-  if(!activeGroup)return;
-  const id=groupPrefix+activeGroup;
-  if(id.length<=256&&await updatePreferences('pin',[{id,title:''}],!pins(true).includes(id)))renderGroups();
-};
+$('pinGroup').onclick=()=>activeGroup&&toggleChatPin(
+  {id:activeGroup,title:$('groupName').textContent},true);
 function putGroupDraft(value){
   const field=$('groupReplyText');
   if(field.disabled||(field.value.trim()&&field.value!==groupTemplateText&&!confirm('下書きを置き換えますか？')))return false;
