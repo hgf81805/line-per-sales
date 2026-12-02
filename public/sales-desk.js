@@ -350,11 +350,16 @@ function choose(chat,fromLead=false){
     $('chatFilterStatus').textContent='会話を開くには「LINE一覧を手動更新」を押してください。';
     return;
   }
+  const reopening=mobileTalk.matches&&!$('directPanel').classList.contains('mobile-detail');
   openMobileTalk('direct');
-  if(selected?.id===chat.id)return;
+  if(selected?.id===chat.id){
+    if(reopening)void $('loadHistory').onclick({preview:local||!bridgeToken});
+    return;
+  }
   selected=chat;messageId=null;conversationVersion=null;
   $('name').textContent=chat.title;
   $('history').replaceChildren();$('candidates').replaceChildren();
+  $('historyNotice').textContent='';
   render();controls();
   $('loadHistory').textContent='会話を読み込む';
   if(mobileTalk.matches)void $('loadHistory').onclick({preview:local||!bridgeToken});
@@ -936,8 +941,12 @@ function clearGroupConversation(){
 }
 function selectGroup(group,button){
   if(busy)return;
+  const reopening=mobileTalk.matches&&!$('groupPanel').classList.contains('mobile-detail');
   openMobileTalk('group');
-  if(activeGroup===group.id)return;
+  if(activeGroup===group.id){
+    if(reopening)void $('loadGroupHistory').onclick({preview:local||!bridgeToken});
+    return;
+  }
   clearGroupConversation();
   activeGroup=group.id;
   $('groupName').textContent=group.title;
@@ -950,6 +959,15 @@ function selectGroup(group,button){
   $('loadGroupHistory').textContent='会話を読み込む';
   if(mobileTalk.matches)void $('loadGroupHistory').onclick({preview:local||!bridgeToken});
 }
+function renderGroupHistory(messages){
+  $('groupHistory').replaceChildren();
+  for(const message of messages){
+    const row=make('div',message.text);
+    row.className='message';
+    row.prepend(make('small',[message.speaker,message.timestamp?date(message.timestamp):''].filter(Boolean).join(' · ')));
+    $('groupHistory').append(row);
+  }
+}
 $('loadGroupHistory').onclick=async event=>{
   if(busy||!activeGroup)return;
   if(groupLocked&&!$('checkGroupSend').hidden&&!confirm('送信結果をLINEで確認してから、会話を読み込み直しますか？'))return;
@@ -958,20 +976,17 @@ $('loadGroupHistory').onclick=async event=>{
   $('groupSendNotice').textContent='';
   const scope=window.salesDeskScope?.(), group=activeGroup;
   groupLoaded=false;
-  $('groupHistory').replaceChildren();
+  const cached=cachedConversation('group',group);
+  renderGroupHistory(cached||[]);
   $('groupSummary').replaceChildren();
-  $('groupHistoryStatus').textContent='会話を取得中…';
+  $('groupHistoryStatus').textContent=cached?'前回の表示 · 最新の会話を取得中…':'会話を取得中…';
   try{
     const current=()=>scope===window.salesDeskScope?.()&&activeGroup===group;
     const payload={chat_id:group,group:true,...(event?.preview===true?{preview:true}:{})};
     const result=await readConversation(payload,current,()=>{$('groupHistoryStatus').textContent='通信を再試行しています…';});
     if(!current()||!result)return;
-    for(const message of result.messages){
-      const row=make('div',message.text);
-      row.className='message';
-      row.prepend(make('small',[message.speaker,message.timestamp?date(message.timestamp):''].filter(Boolean).join(' · ')));
-      $('groupHistory').append(row);
-    }
+    rememberConversation('group',group,result.messages);
+    renderGroupHistory(result.messages);
     $('loadGroupHistory').textContent=result.has_older?'過去のメッセージを表示（最大20件）':'会話を読み込む';
     groupLoaded=result.messages.length>0;
     groupVersion=result.conversation_version||null;
@@ -1043,7 +1058,7 @@ for(const [kind,history,field,ai] of [
 controls=function(){
   baseControls();
   const scope=window.salesDeskScope?.();
-  if(pinScope!==scope){initialLists.clear();snapshotTimes={};showSnapshotTime('direct');showSnapshotTime('group');$('directPanel').classList.remove('mobile-detail');$('groupPanel').classList.remove('mobile-detail');listPosition.clear();listFocus.clear();groupRows=[];groupSelection.clear();for(const shelf of groupShelves)shelf.selection.clear();groupBatch=false;clearGroupConversation();$('groupList').replaceChildren();$('groupStatus').textContent='';$('chatLoadStatus').textContent='';synchronized=null;batch=false;hideSelection.clear();restoreSelection.clear();laterSelection.clear();leadSelection.clear();if(chats.length){chats=[];follow.clear();followChecked=false;render();}}
+  if(pinScope!==scope){conversationMemory.clear();initialLists.clear();snapshotTimes={};showSnapshotTime('direct');showSnapshotTime('group');$('directPanel').classList.remove('mobile-detail');$('groupPanel').classList.remove('mobile-detail');listPosition.clear();listFocus.clear();groupRows=[];groupSelection.clear();for(const shelf of groupShelves)shelf.selection.clear();groupBatch=false;clearGroupConversation();$('groupList').replaceChildren();$('groupStatus').textContent='';$('chatLoadStatus').textContent='';synchronized=null;batch=false;hideSelection.clear();restoreSelection.clear();laterSelection.clear();leadSelection.clear();if(chats.length){chats=[];follow.clear();followChecked=false;render();}}
   pinScope=scope;
   if(lastChat!==selected?.id){
     lastChat=selected?.id;

@@ -184,6 +184,38 @@ async function loggedIn(){
   if(deviceTimer)clearInterval(deviceTimer);
   deviceTimer=setInterval(()=>loadDevices().catch(e=>notice(e.message)),15000);
 }
+function watchConversationJob(jobId,token,owner){
+  if(typeof WebSocket!=='function')return null;
+  const url=new URL('/realtime/v1/websocket',config.url);
+  url.protocol='wss:';
+  url.search=new URLSearchParams({apikey:config.key,vsn:'1.0.0'});
+  let socket;
+  try{socket=new WebSocket(url);}catch{return null;}
+  const topic='realtime:conversation-'+jobId;
+  let resolveResult;
+  const result=new Promise(resolve=>{resolveResult=resolve;});
+  let heartbeat;
+  socket.addEventListener('open',()=>{
+    socket.send(JSON.stringify({topic,event:'phx_join',ref:'1',join_ref:'1',payload:{
+      access_token:token,
+      config:{postgres_changes:[{event:'UPDATE',schema:'public',table:'line_remote_jobs',filter:'id=eq.'+jobId}]},
+    }}));
+    heartbeat=setInterval(()=>{
+      if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({topic:'phoenix',event:'heartbeat',payload:{},ref:String(Date.now())}));
+    },25000);
+  });
+  socket.addEventListener('message',event=>{
+    try{
+      const data=JSON.parse(event.data);
+      if(data.topic!==topic||data.event!=='postgres_changes')return;
+      const row=data.payload?.data?.record;
+      if(row?.id===jobId&&row.user_id===owner&&(row.status==='done'||row.status==='error')
+          &&row.result&&typeof row.result==='object')resolveResult(row);
+    }catch{/* The regular result check remains available. */}
+  });
+  socket.addEventListener('close',()=>clearInterval(heartbeat));
+  return {result,close(){clearInterval(heartbeat);socket.close();}};
+}
 async function cloudJob(action,payload){
   if(!['chats','conversation','suggest','prepare-send','send','send-status','attio-list','attio-linked','attio-link','attio-unlink','attio-create','attio-stage','attio-task','attio-complete','attio-contact','attio-note','sales-assist'].includes(action))throw new Error('この操作には対応していません。');
   const epoch=generation;
@@ -233,7 +265,9 @@ async function cloudJob(action,payload){
   }
   if(action==='chats'&&payload.count===15&&!device.capabilities?.includes('line-list-15-v1'))payload={...payload,count:10};
   if(action==='sales-assist'&&payload.mode==='later-check'&&!device.capabilities?.includes('later-chats-v1'))throw new Error('新着による復帰にはMacアプリv2.5が必要です。');
+  const owner=session.user.id;
   const [job]=await raw('/rest/v1/line_remote_jobs',{user_id:session.user.id,device_id:activeDevice,action,payload},{headers:{Prefer:'return=representation'}});
+  const watcher=readingConversation&&session?.user.id===owner?watchConversationJob(job.id,session.access_token,owner):null;
   try{
     const started=Date.now();
     const deadline=started+245000;
@@ -244,12 +278,19 @@ async function cloudJob(action,payload){
       if(row.status==='error')throw new Error(row.result?.error||'Macでの処理に失敗しました。');
       if(row.status==='done')return row.result;
       if(Date.now()>new Date(row.deadline).getTime())throw new Error('Macから応答がありません。Macの接続状態を確認してください。');
-      await sleep(readingConversation&&Date.now()-started<4500?500:1500);
+      const delay=readingConversation&&Date.now()-started<4500?500:1500;
+      const completed=watcher?await Promise.race([watcher.result,sleep(delay)]):await sleep(delay);
+      if(completed){
+        if(epoch!==generation||!session)throw new Error('接続が解除されました。');
+        if(completed.status==='error')throw new Error(completed.result.error||'Macでの処理に失敗しました。');
+        return completed.result;
+      }
     }
     throw new Error('処理がタイムアウトしました。Macの接続を確認してください。');
   }finally{
+    watcher?.close();
     // Remove transient content immediately after viewing; database cron also removes expired jobs.
-    if(session)raw('/rest/v1/line_remote_jobs?id=eq.'+encodeURIComponent(job.id),undefined,{method:'DELETE'}).catch(()=>{});
+    if(session?.user.id===owner)raw('/rest/v1/line_remote_jobs?id=eq.'+encodeURIComponent(job.id),undefined,{method:'DELETE'}).catch(()=>{});
   }
 }
 request=async function(path,body,quiet=false){
