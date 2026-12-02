@@ -577,10 +577,16 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                     known = isinstance(cid, str) and cid in allowed
                 if not known:
                     indexed = chat_index.lookup(None) if chat_index and self.path == '/api/conversation' else None
-                    if not isinstance(cid, str) or not indexed or cid not in indexed[0]:
+                    if isinstance(cid, str) and indexed and cid in indexed[0]:
+                        entry = indexed[0][cid]
+                    elif (self.path == '/api/conversation' and data.get('verify_chat') is True
+                          and isinstance(cid, str) and 1 <= len(cid) <= 512):
+                        chat = sender.chat(token, cid)
+                        entry = {'id':cid, 'title':chat['title'], 'updated':''}
+                    else:
                         return self.respond(400, {'error': '一覧からLINEの1対1トークを選んでください。'})
                     with lock:
-                        allowed[cid] = indexed[0][cid]
+                        allowed[cid] = entry
                 if self.path == '/api/sales-assist' and data.get('mode') == 'overview':
                     chat = sender.chat(token,cid)
                     overview = sales_assist.context(attio,cloud,chat['account_id'],cid)

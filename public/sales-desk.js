@@ -962,8 +962,10 @@ $('loadGroupHistory').onclick=async event=>{
   $('groupSummary').replaceChildren();
   $('groupHistoryStatus').textContent='会話を取得中…';
   try{
-    const result=await request('conversation',{chat_id:group,group:true,...(event?.preview===true?{preview:true}:{})});
-    if(scope!==window.salesDeskScope?.()||activeGroup!==group)return;
+    const current=()=>scope===window.salesDeskScope?.()&&activeGroup===group;
+    const payload={chat_id:group,group:true,...(event?.preview===true?{preview:true}:{})};
+    const result=await readConversation(payload,current,()=>{$('groupHistoryStatus').textContent='通信を再試行しています…';});
+    if(!current()||!result)return;
     for(const message of result.messages){
       const row=make('div',message.text);
       row.className='message';
@@ -975,7 +977,10 @@ $('loadGroupHistory').onclick=async event=>{
     groupVersion=result.conversation_version||null;
     $('groupHistoryStatus').textContent=groupLoaded?'':'表示できるテキストはありません。';
   }catch(error){
-    if(scope===window.salesDeskScope?.()&&activeGroup===group)$('groupHistoryStatus').textContent=error.message;
+    if(scope===window.salesDeskScope?.()&&activeGroup===group){
+      $('groupHistoryStatus').textContent='会話を取得できませんでした。 '+error.message;
+      $('loadGroupHistory').textContent='会話の取得を再試行';
+    }
   }finally{controls();}
 };
 async function loadGroupList(query=''){

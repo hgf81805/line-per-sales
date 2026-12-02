@@ -124,18 +124,31 @@ if(!local){try{bridgeToken=sessionStorage.getItem('line-bridge-session');}catch{
 if(local||bridgeToken)showConnected();
 $('disconnectMac').onclick=async()=>{try{await request('disconnect',{});}catch(e){}try{sessionStorage.removeItem('line-bridge-session');}catch{}bridgeToken=null;selected=null;messageId=null;conversationVersion=null;['history','candidates','chats'].forEach(id=>$(id).textContent='');$('name').textContent='相手を選んでください';$('setup').classList.remove('hidden');$('connected').classList.add('hidden');$('status').textContent='接続を解除しました。';controls();};
 {
+async function readConversation(payload,current,onRetry){
+  try{return await request('conversation',payload);}
+  catch(error){
+    const transient=error.name==='AbortError'||error.name==='TimeoutError'
+      ||/failed to fetch|fetch is aborted|networkerror|network request failed|load failed|HTTP (?:429|50[0234])\b|タイムアウト|Macから応答がありません|クラウドに接続できません|Beeperもしくは|Beeperまたは/i.test(error.message);
+    if(!current()||!transient)throw error;
+    onRetry();
+    await new Promise(resolve=>setTimeout(resolve,600));
+    if(!current())return null;
+    return request('conversation',payload);
+  }
+}
 $('loadHistory').onclick=async event=>{
   if(!selected)return;
   const chat=selected, scope=window.salesDeskScope?.();
   const current=()=>selected===chat&&scope===window.salesDeskScope?.();
   messageId=null;conversationVersion=null;$('candidates').textContent='';$('history').textContent='会話を取得中…';
   try{
-    const data=await request('conversation',{chat_id:chat.id,...(event?.preview===true?{preview:true}:{})});
-    if(!current())return;
+    const payload={chat_id:chat.id,verify_chat:true,...(event?.preview===true?{preview:true}:{})};
+    const data=await readConversation(payload,current,()=>{$('history').textContent='通信を再試行しています…';});
+    if(!current()||!data)return;
     $('loadHistory').textContent=data.has_older?'過去のメッセージを表示（最大20件）':'会話を読み込む';
     messageId=data.message_id;conversationVersion=data.conversation_version||null;$('history').innerHTML=data.messages.length?data.messages.map(m=>`<div class="message ${m.speaker==='自分'?'mine':''}"><small>${esc(m.speaker)}</small>${esc(m.text)}</div>`).join(''):'テキストの会話がありません。';$('status').textContent=messageId?'会話を読み込みました。返信候補を生成できます。':'最新が相手のテキスト発言ではないため、返信候補は生成できません。';controls();
-  }catch(e){if(current())$('history').textContent=e.message;}
+  }catch(e){if(current()){$('history').textContent='会話を取得できませんでした。 '+e.message;$('loadHistory').textContent='会話の取得を再試行';}}
 };
 $('suggest').onclick=async()=>{$('candidates').textContent='';try{const data=await request('suggest',{chat_id:selected.id,message_id:messageId});$('candidates').innerHTML=data.candidates.map((text,i)=>`<div class="candidate"><h3>候補${i+1} · ${['丁寧','親しみやすい','簡潔'][i]}</h3><p>${esc(text)}</p><small class="muted">本文を編集し、確認画面から送信できます。</small></div>`).join('');$('status').textContent='Mac内のOllamaで生成しました。送信操作は行っていません。';}catch(e){messageId=null;conversationVersion=null;controls();}};
 }
-</script><script src="/cloud.js?v=fast-preview"></script><script src="/send.js?v=group-tools"></script><script src="/attio.js?v=tokyo"></script><script src="/sales-desk.js?v=fast-preview"></script><script src="/sales-assist.js?v=fast-preview"></script><script src="/followups.js?v=tokyo"></script><script src="/official.js?v=lstep-web-reply"></script></body></html>
+</script><script src="/cloud.js?v=conversation-retry"></script><script src="/send.js?v=group-tools"></script><script src="/attio.js?v=tokyo"></script><script src="/sales-desk.js?v=conversation-retry"></script><script src="/sales-assist.js?v=fast-preview"></script><script src="/followups.js?v=tokyo"></script><script src="/official.js?v=lstep-web-reply"></script></body></html>

@@ -198,6 +198,10 @@ async function cloudJob(action,payload){
     const {preview,...legacyPayload}=payload;
     payload=legacyPayload;
   }
+  if(readingConversation&&payload.verify_chat&&!device.capabilities?.includes('conversation-verify-v1')){
+    const {verify_chat,...legacyPayload}=payload;
+    payload=legacyPayload;
+  }
   if(['prepare-send','send','send-status'].includes(action)&&!device.capabilities?.includes('confirmed-send-v1'))throw new Error('送信するにはMacアプリを最新版へ更新してください。');
   if(action.startsWith('attio-')&&!device.capabilities?.includes('attio-crm-v1'))throw new Error('Attioを使うにはMacアプリをv1.5へ更新してください。');
   if(action==='attio-list'&&payload.source&&!device.capabilities?.includes('attio-directory-v1'))throw new Error('会社・連絡先を取得するにはMacアプリをv1.6へ更新してください。');
