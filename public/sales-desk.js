@@ -596,6 +596,17 @@ window.salesDesk={
     $('overviewNotes').classList.toggle('hidden',!notes.children.length);
   }
 };
+const initialLists=new Set();
+function loadInitialList(){
+  if(location.hash!=='#direct-line'||busy||syncing||$('connected').classList.contains('hidden')||!window.salesDeskScope?.())return;
+  const group=$('groupTab').getAttribute('aria-selected')==='true';
+  const kind=group?'group':'direct';
+  if(initialLists.has(kind))return;
+  initialLists.add(kind);
+  if(group)void loadGroupList();
+  else void load();
+}
+window.addEventListener('hashchange',loadInitialList);
 const lineTabs=[$('directTab'),$('groupTab')];
 function activateLineTab(tab){
   for(const button of lineTabs){
@@ -604,6 +615,7 @@ function activateLineTab(tab){
     button.tabIndex=active?0:-1;
     $(button.getAttribute('aria-controls')).classList.toggle('hidden',!active);
   }
+  loadInitialList();
 }
 for(const tab of lineTabs){
   tab.onclick=()=>activateLineTab(tab);
@@ -959,7 +971,7 @@ for(const [kind,history,field,ai] of [
 controls=function(){
   baseControls();
   const scope=window.salesDeskScope?.();
-  if(pinScope!==scope){$('directPanel').classList.remove('mobile-detail');$('groupPanel').classList.remove('mobile-detail');listPosition.clear();listFocus.clear();groupRows=[];groupSelection.clear();for(const shelf of groupShelves)shelf.selection.clear();groupBatch=false;clearGroupConversation();$('groupList').replaceChildren();$('groupStatus').textContent='';$('chatLoadStatus').textContent='';synchronized=null;batch=false;hideSelection.clear();restoreSelection.clear();laterSelection.clear();leadSelection.clear();if(chats.length){chats=[];follow.clear();followChecked=false;render();}}
+  if(pinScope!==scope){initialLists.clear();$('directPanel').classList.remove('mobile-detail');$('groupPanel').classList.remove('mobile-detail');listPosition.clear();listFocus.clear();groupRows=[];groupSelection.clear();for(const shelf of groupShelves)shelf.selection.clear();groupBatch=false;clearGroupConversation();$('groupList').replaceChildren();$('groupStatus').textContent='';$('chatLoadStatus').textContent='';synchronized=null;batch=false;hideSelection.clear();restoreSelection.clear();laterSelection.clear();leadSelection.clear();if(chats.length){chats=[];follow.clear();followChecked=false;render();}}
   pinScope=scope;
   if(lastChat!==selected?.id){
     lastChat=selected?.id;
@@ -991,6 +1003,7 @@ controls=function(){
   $('chatQuery').disabled=busy;
   $('chatFilter').disabled=busy;
   $('chatSearchForm').querySelector('button').disabled=busy||syncing;
+  queueMicrotask(loadInitialList);
 };
 for(const button of document.querySelectorAll('[data-mute-batch]')){
   button.onclick=()=>{
