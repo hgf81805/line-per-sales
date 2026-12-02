@@ -356,7 +356,8 @@ function choose(chat,fromLead=false){
   $('name').textContent=chat.title;
   $('history').replaceChildren();$('candidates').replaceChildren();
   render();controls();
-  if(mobileTalk.matches)void $('loadHistory').onclick();
+  $('loadHistory').textContent='会話を読み込む';
+  if(mobileTalk.matches)void $('loadHistory').onclick({preview:local||!bridgeToken});
   else $('chatOverview').scrollIntoView({block:'nearest'});
 }
 function render(){
@@ -633,14 +634,39 @@ function loadInitialList(){
   const kind=group?'group':'direct';
   if(initialLists.has(kind))return;
   initialLists.add(kind);
+  void openInitialList(kind);
+}
+async function openInitialList(kind){
   const scope=window.salesDeskScope();
-  showSavedList(kind,window.lineChatSnapshots?.cached(kind));
-  if(group)void loadGroupList();
-  else void load();
+  const snapshots=window.lineChatSnapshots;
   const version=listVersions[kind];
-  void window.lineChatSnapshots?.fetch(kind).then(snapshot=>{
-    if(scope===window.salesDeskScope()&&version===listVersions[kind])showSavedList(kind,snapshot);
-  }).catch(()=>{});
+  const current=()=>scope===window.salesDeskScope()&&version===listVersions[kind];
+  showSavedList(kind,snapshots?.cached(kind));
+  const fetched=snapshots?.fetch(kind).catch(()=>null);
+  if(fetched){
+    const snapshot=await Promise.race([fetched,new Promise(resolve=>setTimeout(()=>resolve(null),650))]);
+    if(!current())return;
+    showSavedList(kind,snapshot);
+  }
+  const age=Date.now()-(snapshotTimes[kind]||0);
+  if(age>=0&&age<=30000){
+    void syncPreferences().then(()=>{
+      if(!current())return;
+      if(kind==='group')renderGroups();
+      else{applyVisibility();window.salesDesk.refreshFollow?.();}
+    }).catch(()=>{});
+    return;
+  }
+  if(busy||syncing){
+    initialLists.delete(kind);
+    return;
+  }
+  const live=kind==='group'?loadGroupList():load();
+  const liveVersion=listVersions[kind];
+  void fetched?.then(snapshot=>{
+    if(scope===window.salesDeskScope()&&liveVersion===listVersions[kind])showSavedList(kind,snapshot);
+  });
+  if(await live&&kind==='direct'&&scope===window.salesDeskScope())window.salesDesk.refreshFollow?.();
 }
 window.addEventListener('hashchange',loadInitialList);
 const lineTabs=[$('directTab'),$('groupTab')];
@@ -921,9 +947,10 @@ function selectGroup(group,button){
     item.setAttribute('aria-pressed',String(current));
   }
   controls();
-  if(mobileTalk.matches)void $('loadGroupHistory').onclick();
+  $('loadGroupHistory').textContent='会話を読み込む';
+  if(mobileTalk.matches)void $('loadGroupHistory').onclick({preview:local||!bridgeToken});
 }
-$('loadGroupHistory').onclick=async()=>{
+$('loadGroupHistory').onclick=async event=>{
   if(busy||!activeGroup)return;
   if(groupLocked&&!$('checkGroupSend').hidden&&!confirm('送信結果をLINEで確認してから、会話を読み込み直しますか？'))return;
   groupLocked=false;groupTicket=null;groupVersion=null;
@@ -935,7 +962,7 @@ $('loadGroupHistory').onclick=async()=>{
   $('groupSummary').replaceChildren();
   $('groupHistoryStatus').textContent='会話を取得中…';
   try{
-    const result=await request('conversation',{chat_id:group,group:true});
+    const result=await request('conversation',{chat_id:group,group:true,...(event?.preview===true?{preview:true}:{})});
     if(scope!==window.salesDeskScope?.()||activeGroup!==group)return;
     for(const message of result.messages){
       const row=make('div',message.text);
@@ -943,6 +970,7 @@ $('loadGroupHistory').onclick=async()=>{
       row.prepend(make('small',[message.speaker,message.timestamp?date(message.timestamp):''].filter(Boolean).join(' · ')));
       $('groupHistory').append(row);
     }
+    $('loadGroupHistory').textContent=result.has_older?'過去のメッセージを表示（最大20件）':'会話を読み込む';
     groupLoaded=result.messages.length>0;
     groupVersion=result.conversation_version||null;
     $('groupHistoryStatus').textContent=groupLoaded?'':'表示できるテキストはありません。';

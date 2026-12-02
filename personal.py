@@ -374,7 +374,7 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                         if set(data)!={'chat_id','group','text','conversation_version'}:
                             raise ValueError('invalid group send request')
                         return self.respond(200,sender.prepare(token,cid,data['text'],data['conversation_version'],'group'))
-                    if set(data)-{'chat_id','group','summarize','reply_purpose'}:
+                    if set(data)-{'chat_id','group','summarize','reply_purpose','preview'}:
                         raise ValueError('invalid group conversation request')
                     sender.chat(token,cid,'group')
                     page = reader.message_page(token,cid)
@@ -394,7 +394,10 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                             'history':messages[:-1], 'reply_to':messages[-1], 'purpose':purposes[purpose],
                             'context':'複数人が読むLINEグループへの返信案'
                         })})
-                    return self.respond(200, {'messages':messages,'conversation_version':conversation_version(page)})
+                    preview = data.get('preview') is True
+                    return self.respond(200, {'messages':messages[-5:] if preview else messages,
+                                              'has_older':preview and len(messages)>5,
+                                              'conversation_version':conversation_version(page)})
                 if self.path == '/api/chats':
                     if 'lead_chat' in data:
                         chat_id = data['lead_chat']
@@ -551,7 +554,11 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                     if ids is not None:
                         if not isinstance(ids,list) or len(ids)>15 or any(not isinstance(cid,str) for cid in ids):
                             raise ValueError('invalid follow-up list')
-                        chats = [(cid, row) for cid,row in chats if cid in ids]
+                        indexed = chat_index.lookup(None) if chat_index else None
+                        available = dict(chats)
+                        if indexed:
+                            available.update(indexed[0])
+                        chats = [(cid, available[cid]) for cid in dict.fromkeys(ids) if cid in available]
                     def assess(chat_id):
                         try:
                             chat = sender.chat(token, chat_id)
@@ -612,6 +619,13 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                     result['version'] = conversation_version(page)
                     return self.respond(200, result)
                 target = reader.last_inbound(items)
+                if self.path == '/api/conversation' and data.get('preview') is True:
+                    messages = [{'speaker':'自分' if row.get('isSender') else '相手', 'text':row['text'][:1200]}
+                                for row in items if reader.keep_message(row)]
+                    return self.respond(200, {'messages':messages[-5:],
+                                              'has_older':len(messages)>5 or bool(target and page.get('hasMore')),
+                                              'message_id':str(target['id']) if target else None,
+                                              'conversation_version':conversation_version(page)})
                 # The original reply context preserves up to 20 useful text messages.
                 if target:
                     context = reader.reply_context(token, cid, str(target['id']), page)

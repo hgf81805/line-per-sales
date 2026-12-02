@@ -164,19 +164,26 @@ $('quickFollow').onclick=async()=>{
     controls();
   }catch(error){$('assistStatus').textContent=error.message;$('salesAssist').open=true;}
 };
-$('followRefresh').onclick=async()=>{
+let followRequest=0;
+async function refreshFollow(automatic=false){
   if(busy||running)return;
+  const version=++followRequest;
+  const scope=window.salesDeskScope?.();
   const status=$('chatFilterStatus');
-  status.textContent='対応状況を確認中…';
+  if(!automatic)status.textContent='対応状況を確認中…';
   try{
+    if(automatic&&!window.salesDesk.hasChats())return;
     if(!window.salesDesk.hasChats()&&!(await $('loadChats').onclick()))throw new Error('先にLINE一覧を取得してください。');
     const ids=window.salesDesk.chatIds(),items=[];
     for(let offset=0;offset<ids.length;offset+=12){
-      const page=await request('sales-assist',{mode:'today',chat_ids:ids.slice(offset,offset+12)});
+      const page=await request('sales-assist',{mode:'today',chat_ids:ids.slice(offset,offset+12)},automatic);
+      if(version!==followRequest||scope!==window.salesDeskScope?.())return;
       items.push(...page.items);
+      window.salesDesk.showFollow(items);
     }
-    window.salesDesk.showFollow(items);
-  }catch(error){status.textContent=error.message;}
-};
+  }catch(error){if(!automatic&&version===followRequest)status.textContent=error.message;}
+}
+$('followRefresh').onclick=()=>refreshFollow();
+window.salesDesk.refreshFollow=()=>{setTimeout(()=>void refreshFollow(true),300);};
 controls();
 })();
