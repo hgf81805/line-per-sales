@@ -28,7 +28,7 @@ self.addEventListener('push', event=>{
   let tag=notification?.tag||'line-sales-followup';
   if(path==='/#direct-line'&&payload.chatType==='group'){
     const group=typeof payload.group==='string'?payload.group.trim():'';
-    title=group?'👥 グループ｜'+group:'👥 グループ｜新着メッセージ';
+    title=group?'👥 '+group:'👥 新着メッセージ';
     tag='line-group-new-message';
   }else if(path==='/#direct-line'&&payload.chatType==='single'){
     title='👤 個人｜1対1トーク';
