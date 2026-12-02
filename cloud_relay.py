@@ -32,6 +32,9 @@ class CloudRelay:
         self.push_worker = None
         self.line_push_worker = None
         self.line_events = None
+        self.chat_indexes = {}
+        self.snapshot_worker = None
+        self.published_snapshots = {}
         self.status = {'enabled': False, 'connected': False, 'email': '', 'error': ''}
 
     def http(self, path, data=None, method='POST', auth=True, headers=None):
@@ -101,6 +104,9 @@ class CloudRelay:
         self.worker = threading.Thread(target=self.run, daemon=True)
         self.heartbeat.start()
         self.worker.start()
+        if self.chat_indexes:
+            self.snapshot_worker = threading.Thread(target=self.push_chat_snapshots, daemon=True)
+            self.snapshot_worker.start()
         self.push_worker=threading.Thread(target=self.push_notifications,daemon=True)
         self.push_worker.start()
         if self.line_events:
@@ -217,6 +223,54 @@ class CloudRelay:
                 self.status.update(connected=True, error='')
         return result
 
+    def publish_chat_snapshots(self):
+        with self.lock:
+            credentials = self.credentials
+            if not credentials:
+                return
+            device_id, user_id = credentials['device_id'], credentials['user_id']
+        pending = []
+        for kind, index in self.chat_indexes.items():
+            snapshot = index.latest_metadata()
+            if snapshot and self.published_snapshots.get((device_id, kind)) != snapshot[0]:
+                pending.append((kind, *snapshot))
+        if not pending:
+            return
+
+        exclusions = set()
+        offset = 0
+        while not self.stop_event.is_set():
+            preferences = self.http('/rest/v1/line_chat_preferences'
+                                    '?select=chat_id&active=eq.true&kind=in.(hide,later,lead)'
+                                    f'&order=kind,chat_id&limit=100&offset={offset}', method='GET') or []
+            exclusions.update(row['chat_id'] for row in preferences)
+            if len(preferences) < 100:
+                break
+            offset += len(preferences)
+        payload = []
+        for kind, captured_at, rows in pending:
+            prefix = 'group:' if kind == 'group' else ''
+            visible = [{'id': row['id'], 'title': str(row['title'])[:200], 'updated': str(row['updated'])[:80]}
+                       for row in rows if len(row['id']) <= 512 and prefix+row['id'] not in exclusions][:30]
+            payload.append({'device_id':device_id, 'user_id':user_id, 'kind':kind, 'chats':visible,
+                            'captured_at':datetime.fromtimestamp(captured_at, timezone.utc).isoformat()})
+        if self.stop_event.is_set() or self.credentials is not credentials:
+            return
+        self.http('/rest/v1/line_chat_snapshots?on_conflict=device_id,kind', payload,
+                  headers={'Prefer':'resolution=merge-duplicates,return=minimal'})
+        for kind, captured_at, _ in pending:
+            self.published_snapshots[(device_id, kind)] = captured_at
+
+    def push_chat_snapshots(self):
+        while not self.stop_event.wait(5):
+            if self.status['connected']:
+                try:
+                    self.publish_chat_snapshots()
+                except (RuntimeError, ValueError, OSError):
+                    pass
+                if self.stop_event.wait(10):
+                    return
+
     def heartbeats(self):
         while not self.stop_event.is_set():
             try:
@@ -268,7 +322,7 @@ class CloudRelay:
     def disconnect(self):
         self.stop_event.set()
         # A request already sent can finish, but its result will never be published after disconnect.
-        for worker in (self.heartbeat, self.worker, self.push_worker, self.line_push_worker):
+        for worker in (self.heartbeat, self.worker, self.push_worker, self.line_push_worker, self.snapshot_worker):
             if worker:
                 worker.join(timeout=1)
         with self.lock:

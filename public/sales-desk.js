@@ -419,6 +419,7 @@ function applyRestoredChats(records){
 }
 async function load(query='', openChat=null, releasedIds=null){
   if(busy||syncing)return false;
+  listVersions.direct++;
   syncing=true;controls();
   const scope=window.salesDeskScope?.();
   const status=$('chatLoadStatus');
@@ -443,12 +444,14 @@ async function load(query='', openChat=null, releasedIds=null){
         ...(excludedPayload.length?{excluded:excludedPayload}:{})
       },true);
       if(scope!==window.salesDeskScope?.())return false;
+      if(!primaryShown)listVersions.direct++;
       for(const chat of response.chats)if(!excluded.has(chat.id))visible.set(chat.id,chat);
       cursor=response.next_cursor;
       if(cursor&&seenCursors.has(cursor))cursor=null;
       if(cursor)seenCursors.add(cursor);
       if(!primaryShown&&(!hadList||visible.size>=DISPLAY_LIMIT||!cursor)){
         chats=[...visible.values()].slice(0,DISPLAY_LIMIT);
+        if(!query)saveLiveList('direct',chats);
         render();
       }
       if(!primaryShown&&(visible.size>=DISPLAY_LIMIT||!cursor)){
@@ -457,6 +460,7 @@ async function load(query='', openChat=null, releasedIds=null){
       }
     }while(cursor&&visible.size<LIST_LIMIT);
     chats=[...visible.values()].slice(0,LIST_LIMIT);
+    if(!query)saveLiveList('direct',chats);
     render();
     const found=openChat&&chats.find(row=>row.id===openChat);
     if(found&&found.id!==selected?.id)choose(found);
@@ -597,14 +601,46 @@ window.salesDesk={
   }
 };
 const initialLists=new Set();
+let snapshotTimes={};
+const listVersions={direct:0,group:0};
+function showSnapshotTime(kind,stamp){
+  const valid=Number.isFinite(Date.parse(stamp));
+  if(valid)snapshotTimes[kind]=Date.parse(stamp);
+  $(kind==='group'?'groupSnapshotTime':'chatSnapshotTime').textContent=valid?'一覧の最終取得：'+date(stamp):'';
+}
+function showSavedList(kind,snapshot){
+  if(!Array.isArray(snapshot?.chats)||!Number.isFinite(Date.parse(snapshot.captured_at))
+      ||Date.parse(snapshot.captured_at)<=(snapshotTimes[kind]||0))return;
+  const rows=snapshot.chats.filter(row=>typeof row?.id==='string'&&typeof row.title==='string');
+  if(kind==='group'){
+    groupRows=rows;
+    renderGroups();
+  }else{
+    chats=rows;
+    applyVisibility();
+  }
+  showSnapshotTime(kind,snapshot.captured_at);
+  window.lineChatSnapshots?.store(kind,snapshot);
+}
+function saveLiveList(kind,rows){
+  const stamp=new Date().toISOString();
+  showSnapshotTime(kind,stamp);
+  window.lineChatSnapshots?.store(kind,{chats:rows,captured_at:stamp});
+}
 function loadInitialList(){
   if(location.hash!=='#direct-line'||busy||syncing||$('connected').classList.contains('hidden')||!window.salesDeskScope?.())return;
   const group=$('groupTab').getAttribute('aria-selected')==='true';
   const kind=group?'group':'direct';
   if(initialLists.has(kind))return;
   initialLists.add(kind);
+  const scope=window.salesDeskScope();
+  showSavedList(kind,window.lineChatSnapshots?.cached(kind));
   if(group)void loadGroupList();
   else void load();
+  const version=listVersions[kind];
+  void window.lineChatSnapshots?.fetch(kind).then(snapshot=>{
+    if(scope===window.salesDeskScope()&&version===listVersions[kind])showSavedList(kind,snapshot);
+  }).catch(()=>{});
 }
 window.addEventListener('hashchange',loadInitialList);
 const lineTabs=[$('directTab'),$('groupTab')];
@@ -916,6 +952,7 @@ $('loadGroupHistory').onclick=async()=>{
 };
 async function loadGroupList(query=''){
   if(busy||syncing)return;
+  listVersions.group++;
   const scope=window.salesDeskScope?.();
   $('groupStatus').textContent='一覧を取得中…';
   syncing=true;controls();
@@ -925,7 +962,9 @@ async function loadGroupList(query=''){
     if(due.length)await restoreLater(due);
     const result=await request('chats',{groups:true,...(query?{query}:{})});
     if(scope!==window.salesDeskScope?.())return;
+    listVersions.group++;
     groupRows=result.chats;
+    if(!query)saveLiveList('group',groupRows.slice(0,30));
     groupSelection.clear();
     $('groupFilter').value='all';
     renderGroups();
@@ -971,7 +1010,7 @@ for(const [kind,history,field,ai] of [
 controls=function(){
   baseControls();
   const scope=window.salesDeskScope?.();
-  if(pinScope!==scope){initialLists.clear();$('directPanel').classList.remove('mobile-detail');$('groupPanel').classList.remove('mobile-detail');listPosition.clear();listFocus.clear();groupRows=[];groupSelection.clear();for(const shelf of groupShelves)shelf.selection.clear();groupBatch=false;clearGroupConversation();$('groupList').replaceChildren();$('groupStatus').textContent='';$('chatLoadStatus').textContent='';synchronized=null;batch=false;hideSelection.clear();restoreSelection.clear();laterSelection.clear();leadSelection.clear();if(chats.length){chats=[];follow.clear();followChecked=false;render();}}
+  if(pinScope!==scope){initialLists.clear();snapshotTimes={};showSnapshotTime('direct');showSnapshotTime('group');$('directPanel').classList.remove('mobile-detail');$('groupPanel').classList.remove('mobile-detail');listPosition.clear();listFocus.clear();groupRows=[];groupSelection.clear();for(const shelf of groupShelves)shelf.selection.clear();groupBatch=false;clearGroupConversation();$('groupList').replaceChildren();$('groupStatus').textContent='';$('chatLoadStatus').textContent='';synchronized=null;batch=false;hideSelection.clear();restoreSelection.clear();laterSelection.clear();leadSelection.clear();if(chats.length){chats=[];follow.clear();followChecked=false;render();}}
   pinScope=scope;
   if(lastChat!==selected?.id){
     lastChat=selected?.id;

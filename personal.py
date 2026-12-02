@@ -83,6 +83,7 @@ class ChatIndex:
         self.maximum = maximum
         self.lock = threading.Lock()
         self.snapshot = None
+        self.captured_at = None
         self.cursors = {}
 
     def refresh(self):
@@ -90,6 +91,7 @@ class ChatIndex:
         rows, cursor = scan_line_chats(self.token, self.chat_type, maximum=self.maximum)
         with self.lock:
             self.snapshot = (started, rows, cursor)
+            self.captured_at = time.time()
             cutoff = time.monotonic()
             self.cursors = {key: value for key, value in self.cursors.items() if value[0] > cutoff}
 
@@ -115,6 +117,12 @@ class ChatIndex:
             if not cursor and self.snapshot and now-self.snapshot[0] <= self.REFRESH_INTERVAL*2:
                 _, rows, tail = self.snapshot
                 return rows, tuple(rows.values()), tail
+        return None
+
+    def latest_metadata(self):
+        with self.lock:
+            if self.snapshot and time.monotonic()-self.snapshot[0] <= self.REFRESH_INTERVAL*2:
+                return self.captured_at, tuple(self.snapshot[1].values())
         return None
 
     def continuation(self, rows, remaining, tail):
@@ -559,8 +567,13 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                     return self.respond(200, {'items': [item for item in results if item]})
                 cid = data.get('chat_id')
                 with lock:
-                    if not isinstance(cid, str) or cid not in allowed:
+                    known = isinstance(cid, str) and cid in allowed
+                if not known:
+                    indexed = chat_index.lookup(None) if chat_index and self.path == '/api/conversation' else None
+                    if not isinstance(cid, str) or not indexed or cid not in indexed[0]:
                         return self.respond(400, {'error': '一覧からLINEの1対1トークを選んでください。'})
+                    with lock:
+                        allowed[cid] = indexed[0][cid]
                 if self.path == '/api/sales-assist' and data.get('mode') == 'overview':
                     chat = sender.chat(token,cid)
                     overview = sales_assist.context(attio,cloud,chat['account_id'],cid)

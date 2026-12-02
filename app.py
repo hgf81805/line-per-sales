@@ -79,6 +79,7 @@ def main():
         chat_index = ChatIndex(token)
         group_index = ChatIndex(token, 'group', maximum=100)
         indexes = (chat_index, group_index)
+        cloud.chat_indexes = {'direct': chat_index, 'group': group_index}
         handler = make_handler(token, args.port, cloud=cloud, chat_index=chat_index, group_index=group_index)
     try:
         server = ThreadingHTTPServer(('127.0.0.1', args.port), handler)

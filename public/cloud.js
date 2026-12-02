@@ -23,7 +23,10 @@ function rememberDevice(id){
     else sessionStorage.removeItem(deviceKey);
   }catch{}
 }
+const snapshotKey='line-chat-snapshot:';
 function forgetSession(){
+  const prefix=session?.user?.id&&snapshotKey+session.user.id+':';
+  if(prefix){try{for(const key of Object.keys(localStorage))if(key.startsWith(prefix))localStorage.removeItem(key);}catch{}}
   session=null;rememberDevice(null);
   try{sessionStorage.removeItem(storageKey);}catch{}
   if(keepLogin){try{localStorage.removeItem(persistentKey);}catch{}}
@@ -156,9 +159,9 @@ async function loggedIn(){
   await loadDevices();
   const remembered=rememberedDevice();
   const enabled=devices.filter(device=>device.enabled);
-  // Restore an explicit choice. With exactly one online Mac, no choice is needed.
+  // Restore an explicit choice. With exactly one registered Mac, no choice is needed.
   const saved=remembered ? enabled.find(device=>device.id===remembered) :
-    !panel&&enabled.length===1&&Date.now()-new Date(enabled[0].last_seen).getTime()<60000?enabled[0]:null;
+    !panel&&enabled.length===1?enabled[0]:null;
   if(saved&&!panel){
     rememberDevice(saved.id);
     activeDevice=saved.id;cloudActive=true;showConnected();controls();
@@ -272,6 +275,24 @@ window.linePushRequest=function(data){
   return raw('/functions/v1/line-push',data);
 };
 window.salesDeskScope=()=>local?'local':session&&activeDevice?session.user.id+':'+activeDevice:bridgeToken?'paired':null;
+window.lineChatSnapshots={
+  cached(kind){
+    if(!session?.user?.id||!activeDevice)return null;
+    try{return JSON.parse(localStorage.getItem(snapshotKey+session.user.id+':'+activeDevice+':'+kind));}
+    catch{return null;}
+  },
+  store(kind,snapshot){
+    if(!session?.user?.id||!activeDevice)return;
+    try{localStorage.setItem(snapshotKey+session.user.id+':'+activeDevice+':'+kind,JSON.stringify(snapshot));}catch{}
+  },
+  async fetch(kind){
+    if(!session?.user?.id||!activeDevice)return null;
+    const scope=window.salesDeskScope();
+    const query=new URLSearchParams({select:'captured_at,chats',device_id:'eq.'+activeDevice,kind:'eq.'+kind,limit:'1'});
+    const rows=await raw('/rest/v1/line_chat_snapshots?'+query,undefined,{method:'GET'});
+    return scope===window.salesDeskScope()?rows?.[0]||null:null;
+  },
+};
 window.syncSalesDeskPreferences=async function(rows, importing=false, released=null){
   if(!local&&(!session||!activeDevice||!config))return {sync:false,rows:[]};
   const root='/rest/v1/line_chat_preferences';
