@@ -184,7 +184,11 @@ async function loggedIn(){
 async function cloudJob(action,payload){
   if(!['chats','conversation','suggest','prepare-send','send','send-status','attio-list','attio-linked','attio-link','attio-unlink','attio-create','attio-stage','attio-task','attio-complete','attio-contact','attio-note','sales-assist'].includes(action))throw new Error('この操作には対応していません。');
   const epoch=generation;
-  await loadDevices();
+  const readingConversation=action==='conversation'&&!payload.summarize&&!payload.reply_purpose;
+  const cached=devices.find(d=>d.id===activeDevice);
+  const fresh=cached?.enabled&&Date.now()-new Date(cached.last_seen).getTime()<30000;
+  if(!readingConversation||!fresh)await loadDevices();
+  if(epoch!==generation)throw new Error('接続が解除されました。');
   const device=devices.find(d=>d.id===activeDevice);
   if(!device||!device.enabled||Date.now()-new Date(device.last_seen).getTime()>=60000)throw new Error('Macがオフラインです。Mac・Beeper・接続アプリを起動してください。');
   if(['prepare-send','send','send-status'].includes(action)&&!device.capabilities?.includes('confirmed-send-v1'))throw new Error('送信するにはMacアプリを最新版へ更新してください。');
@@ -220,7 +224,8 @@ async function cloudJob(action,payload){
   if(action==='sales-assist'&&payload.mode==='later-check'&&!device.capabilities?.includes('later-chats-v1'))throw new Error('新着による復帰にはMacアプリv2.5が必要です。');
   const [job]=await raw('/rest/v1/line_remote_jobs',{user_id:session.user.id,device_id:activeDevice,action,payload},{headers:{Prefer:'return=representation'}});
   try{
-    const deadline=Date.now()+245000;
+    const started=Date.now();
+    const deadline=started+245000;
     while(Date.now()<deadline){
       if(epoch!==generation||!session)throw new Error('接続が解除されました。');
       const rows=await raw('/rest/v1/line_remote_jobs?id=eq.'+encodeURIComponent(job.id)+'&select=status,result,deadline',undefined,{method:'GET'});
@@ -228,7 +233,7 @@ async function cloudJob(action,payload){
       if(row.status==='error')throw new Error(row.result?.error||'Macでの処理に失敗しました。');
       if(row.status==='done')return row.result;
       if(Date.now()>new Date(row.deadline).getTime())throw new Error('Macから応答がありません。Macの接続状態を確認してください。');
-      await sleep(1500);
+      await sleep(readingConversation&&Date.now()-started<4500?500:1500);
     }
     throw new Error('処理がタイムアウトしました。Macの接続を確認してください。');
   }finally{

@@ -356,7 +356,8 @@ function choose(chat,fromLead=false){
   $('name').textContent=chat.title;
   $('history').replaceChildren();$('candidates').replaceChildren();
   render();controls();
-  if(!mobileTalk.matches)$('chatOverview').scrollIntoView({block:'nearest'});
+  if(mobileTalk.matches)void $('loadHistory').onclick();
+  else $('chatOverview').scrollIntoView({block:'nearest'});
 }
 function render(){
   const marked=pins();
@@ -872,6 +873,7 @@ function selectGroup(group,button){
     item.setAttribute('aria-pressed',String(current));
   }
   controls();
+  if(mobileTalk.matches)void $('loadGroupHistory').onclick();
 }
 $('loadGroupHistory').onclick=async()=>{
   if(busy||!activeGroup)return;
@@ -879,14 +881,14 @@ $('loadGroupHistory').onclick=async()=>{
   groupLocked=false;groupTicket=null;groupVersion=null;
   $('checkGroupSend').hidden=true;
   $('groupSendNotice').textContent='';
-  const scope=window.salesDeskScope?.();
+  const scope=window.salesDeskScope?.(), group=activeGroup;
   groupLoaded=false;
   $('groupHistory').replaceChildren();
   $('groupSummary').replaceChildren();
   $('groupHistoryStatus').textContent='会話を取得中…';
   try{
-    const result=await request('conversation',{chat_id:activeGroup,group:true});
-    if(scope!==window.salesDeskScope?.())return;
+    const result=await request('conversation',{chat_id:group,group:true});
+    if(scope!==window.salesDeskScope?.()||activeGroup!==group)return;
     for(const message of result.messages){
       const row=make('div',message.text);
       row.className='message';
@@ -897,7 +899,7 @@ $('loadGroupHistory').onclick=async()=>{
     groupVersion=result.conversation_version||null;
     $('groupHistoryStatus').textContent=groupLoaded?'':'表示できるテキストはありません。';
   }catch(error){
-    if(scope===window.salesDeskScope?.())$('groupHistoryStatus').textContent=error.message;
+    if(scope===window.salesDeskScope?.()&&activeGroup===group)$('groupHistoryStatus').textContent=error.message;
   }finally{controls();}
 };
 async function loadGroupList(query=''){
