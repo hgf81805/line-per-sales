@@ -8,12 +8,12 @@ function notificationPath(path){
 
 const lineNotifications = {
   '/#official-line': {
-    title:'公式LINE｜新着の問い合わせ',
+    title:'🏢 公式｜新着の問い合わせ',
     body:'公式LINEの受信箱を確認してください。',
     tag:'official-line-new-message',
   },
   '/#direct-line': {
-    title:'個人LINE｜新着メッセージ',
+    title:'👤 個人｜新着メッセージ',
     body:'1対1・グループLINEのトークを確認してください。',
     tag:'line-new-message',
   },
@@ -28,10 +28,10 @@ self.addEventListener('push', event=>{
   let tag=notification?.tag||'line-sales-followup';
   if(path==='/#direct-line'&&payload.chatType==='group'){
     const group=typeof payload.group==='string'?payload.group.trim():'';
-    title=group?'グループLINE｜'+group:'グループLINE｜新着メッセージ';
+    title=group?'👥 グループ｜'+group:'👥 グループ｜新着メッセージ';
     tag='line-group-new-message';
   }else if(path==='/#direct-line'&&payload.chatType==='single'){
-    title='個人LINE｜1対1トーク';
+    title='👤 個人｜1対1トーク';
   }
   const sender=typeof payload.sender==='string'?payload.sender.trim():'';
   const preview=typeof payload.preview==='string'?payload.preview.trim():'';
