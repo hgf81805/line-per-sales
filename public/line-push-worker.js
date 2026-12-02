@@ -13,7 +13,7 @@ const lineNotifications = {
     tag:'official-line-new-message',
   },
   '/#direct-line': {
-    title:'👤 個人｜新着メッセージ',
+    title:'💬 新着メッセージ',
     body:'1対1・グループLINEのトークを確認してください。',
     tag:'line-new-message',
   },
@@ -31,7 +31,7 @@ self.addEventListener('push', event=>{
     title=group?'👥 '+group:'👥 新着メッセージ';
     tag='line-group-new-message';
   }else if(path==='/#direct-line'&&payload.chatType==='single'){
-    title='👤 個人｜1対1トーク';
+    title='💬 1対1トーク';
   }
   const sender=typeof payload.sender==='string'?payload.sender.trim():'';
   const preview=typeof payload.preview==='string'?payload.preview.trim():'';
