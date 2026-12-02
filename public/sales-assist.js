@@ -29,7 +29,7 @@ controls=function(){
     setTimeout(()=>{
       if(chat!==selected)return;
       if(busy){autoPending=true;return;}
-      generate();
+      generate('','',false,true);
     },0);
   }
 };
@@ -51,7 +51,7 @@ function fillReply(text){
   $('replyText').dispatchEvent(new Event('input'));
   $('replyText').focus();
 }
-async function generate(style='',draft='',fill=false){
+async function generate(style='',draft='',fill=false,automatic=false){
   if(busy||running||!selected)return;
   const chat=selected.id;
   running=true;controls();
@@ -59,10 +59,14 @@ async function generate(style='',draft='',fill=false){
   try{
     if(!conversationVersion){
       await $('loadHistory').onclick();
-      try{window.salesDesk.showOverview(await request('sales-assist',{chat_id:chat,mode:'overview'}));}
-      catch{window.salesDesk.showOverview({});}
+      if(selected?.id!==chat)return;
+      try{
+        const overview=await request('sales-assist',{chat_id:chat,mode:'overview'},automatic);
+        if(selected?.id===chat)window.salesDesk.showOverview(overview);
+      }catch{if(selected?.id===chat)window.salesDesk.showOverview({});}
     }
-    const data=await request('sales-assist',{chat_id:chat,style,draft});
+    if(selected?.id!==chat)return;
+    const data=await request('sales-assist',{chat_id:chat,style,draft},automatic);
     if(selected?.id!==chat)return;
     version=data.version;
     const panel=$('assistResult');
@@ -113,12 +117,12 @@ async function generate(style='',draft='',fill=false){
         if(deadline)$('assistStatus').textContent='期限候補 '+deadline+' の時刻と担当者を確認して入力してください。';
         $('attioSales').scrollIntoView({block:'start'});
         controls();
-      }catch(error){$('assistStatus').textContent=error.message;}
+      }catch(error){if(selected?.id===chat)$('assistStatus').textContent=error.message;}
     }));
     if(fill&&data.reply){$('assistStatus').textContent='';running=false;controls();fillReply(data.reply);}
     else if(fill){$('assistStatus').textContent='返信案を作成できませんでした。';$('salesAssist').open=true;}
     if(!fill)$('assistStatus').textContent=data.crm_available?'':'Attioの案件を確認できませんでした。LINEの情報から作成しました。';
-  }catch(error){$('assistStatus').textContent=error.message;if(fill)$('salesAssist').open=true;}
+  }catch(error){if(selected?.id===chat){$('assistStatus').textContent=error.message;if(fill)$('salesAssist').open=true;}}
   finally{running=false;controls();}
 }
 $('briefGenerate').onclick=async()=>{

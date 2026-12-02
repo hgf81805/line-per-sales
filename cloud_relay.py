@@ -28,6 +28,7 @@ class CloudRelay:
         self.session = None
         self.dispatch = None
         self.worker = None
+        self.conversation_worker = None
         self.heartbeat = None
         self.push_worker = None
         self.line_push_worker = None
@@ -104,6 +105,8 @@ class CloudRelay:
         self.worker = threading.Thread(target=self.run, daemon=True)
         self.heartbeat.start()
         self.worker.start()
+        self.conversation_worker = threading.Thread(target=self.run, args=(True,), daemon=True)
+        self.conversation_worker.start()
         if self.chat_indexes:
             self.snapshot_worker = threading.Thread(target=self.push_chat_snapshots, daemon=True)
             self.snapshot_worker.start()
@@ -295,13 +298,15 @@ class CloudRelay:
             raise CloudError('Macの接続が停止しています。')
         return self.dispatch(action, payload)
 
-    def run(self):
+    def run(self, conversation_only=False):
         while not self.stop_event.is_set():
             try:
                 if not self.status['connected']:
                     self.stop_event.wait(2)
                     continue
-                jobs = self.http('/rest/v1/rpc/line_claim_job', {'p_device_id': self.credentials['device_id']})
+                jobs = self.http('/rest/v1/rpc/line_claim_job', {
+                    'p_device_id': self.credentials['device_id'], 'p_conversation_only': conversation_only,
+                })
                 for job in jobs or []:
                     failed = False
                     try:
@@ -317,12 +322,12 @@ class CloudRelay:
             except Exception:
                 with self.lock:
                     self.status.update(connected=False, error='クラウドへの接続を再試行しています。')
-            self.stop_event.wait(3)
+            self.stop_event.wait(0.65 if conversation_only else 3)
 
     def disconnect(self):
         self.stop_event.set()
         # A request already sent can finish, but its result will never be published after disconnect.
-        for worker in (self.heartbeat, self.worker, self.push_worker, self.line_push_worker, self.snapshot_worker):
+        for worker in (self.heartbeat, self.worker, self.conversation_worker, self.push_worker, self.line_push_worker, self.snapshot_worker):
             if worker:
                 worker.join(timeout=1)
         with self.lock:
