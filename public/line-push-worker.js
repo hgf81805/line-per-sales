@@ -13,7 +13,7 @@ const lineNotifications = {
     tag:'official-line-new-message',
   },
   '/#direct-line': {
-    title:'💬 新着メッセージ',
+    title:'💬',
     body:'1対1・グループLINEのトークを確認してください。',
     tag:'line-new-message',
   },
@@ -24,16 +24,16 @@ self.addEventListener('push', event=>{
   try{payload=event.data.json();}catch{}
   const path=notificationPath(payload.path);
   const notification=lineNotifications[path];
+  const sender=typeof payload.sender==='string'?payload.sender.trim():'';
   let title=notification?.title||'つながる営業';
   let tag=notification?.tag||'line-sales-followup';
   if(path==='/#direct-line'&&payload.chatType==='group'){
     const group=typeof payload.group==='string'?payload.group.trim():'';
     title=group?'👥 '+group:'👥 新着メッセージ';
     tag='line-group-new-message';
-  }else if(path==='/#direct-line'&&payload.chatType==='single'){
-    title='💬 1対1トーク';
+  }else if(path==='/#direct-line'&&sender){
+    title='💬 '+sender;
   }
-  const sender=typeof payload.sender==='string'?payload.sender.trim():'';
   const preview=typeof payload.preview==='string'?payload.preview.trim():'';
   let body=notification?.body||payload.body||'営業フォローを確認してください。';
   if(notification&&preview)body=sender?sender+'：'+preview:preview;
