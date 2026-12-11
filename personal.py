@@ -366,6 +366,20 @@ def make_handler(token, port, cloud=None, sender=None, attio=None, chat_index=No
                         groups, _ = scan_line_chats(token, 'group', query=query, maximum=100)
                         result = list(groups.values())[:100]
                     return self.respond(200, {'chats':result})
+                if self.path == '/api/conversation' and 'transcript_since' in data:
+                    cid = data.get('chat_id')
+                    since = data['transcript_since']
+                    cursor = data.get('transcript_cursor')
+                    group = data.get('group', False)
+                    if (set(data) - {'chat_id','group','transcript_since','transcript_cursor'}
+                            or not isinstance(cid, str) or not 1 <= len(cid) <= 512
+                            or type(group) is not bool or type(since) is not int
+                            or not time.time() - 15 * 86400 <= since <= time.time()
+                            or (cursor is not None and (not isinstance(cursor, str) or not 1 <= len(cursor) <= 1024))):
+                        return self.respond(400, {'error': '会話の取得条件が不正です。'})
+                    chat = sender.chat(token, cid, 'group' if group else 'single')
+                    peer = '発言者不明' if group else chat['title']
+                    return self.respond(200, reader.transcript_page(token, cid, since, cursor, peer))
                 if self.path in ('/api/conversation','/api/prepare-send') and data.get('group') is True:
                     cid = data.get('chat_id')
                     if not isinstance(cid,str) or not 1<=len(cid)<=512:

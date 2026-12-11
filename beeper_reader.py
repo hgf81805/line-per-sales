@@ -64,6 +64,35 @@ def activity_time(value):
         return 0
 
 
+def transcript_page(token, cid, since, cursor, peer):
+    page = message_page(token, cid, cursor)
+    items = page.get('items') or []
+    messages = []
+    reached_start = False
+    for row in items:
+        timestamp = row.get('timestamp')
+        stamp = activity_time(timestamp)
+        if not stamp:
+            continue
+        if stamp < since:
+            reached_start = True
+            continue
+        if keep_message(row):
+            messages.append({
+                'id': str(row['id']),
+                'timestamp': timestamp,
+                'speaker': '自分' if row.get('isSender') is True else row.get('senderName') or peer,
+                'text': row['text'],
+            })
+    next_cursor = page.get('oldestCursor') if page.get('hasMore') and not reached_start else None
+    if page.get('hasMore') and not reached_start and (not next_cursor or next_cursor == cursor):
+        fail('2週間分の会話を最後まで取得できませんでした。')
+    result = {'messages': messages, 'next_cursor': next_cursor}
+    if len(json.dumps(result, ensure_ascii=False).encode('utf-8')) > 190_000:
+        fail('一度に取得できる会話の容量を超えました。')
+    return result
+
+
 def unread_line_events(token, since, hidden_chats=()):
     """Yield hashes, timestamps, sender names and short text previews for recent LINE messages."""
     cursor = None

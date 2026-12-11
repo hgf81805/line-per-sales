@@ -226,6 +226,9 @@ async function cloudJob(action,payload){
   if(epoch!==generation)throw new Error('接続が解除されました。');
   const device=devices.find(d=>d.id===activeDevice);
   if(!device||!device.enabled||Date.now()-new Date(device.last_seen).getTime()>=60000)throw new Error('Macがオフラインです。Mac・Beeper・接続アプリを起動してください。');
+  if(readingConversation&&'transcript_since' in payload&&!device.capabilities?.includes('conversation-transcript-v1')){
+    throw new Error('2週間分を取得するにはMac接続アプリをv3.2.12へ更新してください。');
+  }
   if(readingConversation&&payload.preview&&!device.capabilities?.includes('conversation-preview-v1')){
     const {preview,...legacyPayload}=payload;
     payload=legacyPayload;

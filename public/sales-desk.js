@@ -1093,6 +1093,7 @@ controls=function(){
   $('groupSearchForm').querySelector('button').disabled=busy||syncing;
   updateGroupControls();
   $('loadGroupHistory').disabled=busy||!activeGroup;
+  $('copyGroupTranscript').disabled=busy||!activeGroup;
   $('groupSummaryButton').disabled=busy||!groupLoaded;
   for(const input of $('groupList').querySelectorAll('button,input'))input.disabled=busy||syncing;
   $('pinChat').disabled=busy||syncing||!selected;
